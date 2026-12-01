@@ -31,6 +31,8 @@
   let state = isRank ? rules.start({ ...structuredClone(rules.defaults), format: 1, mode: "rank", alternate: false }) : rules.start();
   let clock = initialClock();
   let selection = [];
+  let pendingPair;
+  let renderedPairs = [];
   let opponentOnly = false;
   let opponentSelection = [];
   const opponentHas = id => opponentSelection.some(other =>
@@ -298,6 +300,9 @@
     if (["prefer", "only"].includes(saved?.mode)) favoriteMode = saved.mode;
   } catch { /* A blocked storage API still permits session use. */ }
   let pro;
+  let esportsSnapshot;
+  let esportsView;
+  let viewedGames = [];
   let evidenceByHero = new Map();
 
   function renderFavorites(changeLane = false) {
@@ -321,13 +326,34 @@
     return context + " · " + wins + " thắng / " + rows.length + " ván";
   }
 
-  function renderBanSuggestions(turn, picks) {
+  function updateEsportsView() {
+    const region = $("esports-region").value;
+    const league = $("esports-league");
+    const previous = league.value;
+    const from = $("esports-from").value;
+    const to = $("esports-to").value;
+    const archive = esportsSnapshot.archive ?? esportsSnapshot.games;
+    const regional = archive.filter(game => !region || game.region === region);
+    const leagues = [...new Set(regional.map(game => game.league))].sort();
+    league.innerHTML = '<option value="">Tất cả</option>' + leagues.map(name =>
+      '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>').join("");
+    if (leagues.includes(previous)) league.value = previous;
+    viewedGames = region || league.value || from || to ? regional.filter(game =>
+      (!league.value || game.league === league.value) && (!from || game.date >= from) && (!to || game.date <= to)) :
+      esportsSnapshot.games;
+    esportsView = window.DRAFT_ESPORTS(viewedGames);
+    $("esports-filter-note").textContent = from && to && from > to ? "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc." :
+      (viewedGames.length ? viewedGames.length + " ván trong phạm vi đang xem." : "Không có ván trong phạm vi đang xem.");
+    if (route().view === "draft") renderDraft();
+  }
+
+  function renderBanSuggestions(turn, picks, planned) {
     const reason = rules.eligibility(state, turn);
     const threats = new Map();
     const conflicting = new Map();
     for (const { target, pairs, tactical } of counterRows) {
       if (tactical) continue;
-      for (const ally of picks) {
+      for (const ally of new Set([...picks, ...(planned ? [planned] : [])])) {
         const add = (map, id, victim) => {
           if (!map.has(id)) map.set(id, new Set());
           map.get(id).add(victim);
@@ -341,27 +367,39 @@
         }
       }
     }
-    const choices = roster.filter(({ id }) => !reason(id)).map(({ id }) => ({
-      id, bans: pro?.bans.get(id) ?? 0, tier: tierFor(id)?.weight ?? 0,
+    const choices = roster.filter(({ id }) => !reason(id) && (!planned ||
+      rules.heroKey(state.settings, id) !== rules.heroKey(state.settings, planned))).map(({ id }) => ({
+      id, bans: pro?.bans.get(id) ?? 0, shownBans: esportsView?.bans.get(id) ?? 0, tier: tierFor(id)?.weight ?? 0,
       against: [...(threats.get(id) ?? [])].filter(ally => !conflicting.get(id)?.has(ally)),
     })).filter(entry => entry.against.length || (!isRank && entry.bans) || entry.tier > 0);
     choices.sort((a, b) => b.against.length - a.against.length ||
+      Number(b.against.includes(planned)) - Number(a.against.includes(planned)) ||
       (isRank ? 0 : b.bans - a.bans) || b.tier - a.tier || nameFor(a.id).localeCompare(nameFor(b.id), "vi"));
     return choices.length ? '<h4>Gợi ý cấm</h4><div class="counter-cards">' + choices.slice(0, 3).map(entry =>
       '<button type="button" class="counter-card" data-counter-pick="' + escapeHtml(entry.id) +
       '" aria-pressed="' + selection.includes(entry.id) + '"><span class="counter-avatar">' +
       portrait(heroesById.get(entry.id)) + '</span>' +
       '<span class="counter-copy"><strong>' + escapeHtml(nameFor(entry.id)) + '</strong><span>' +
-      (entry.against.length ? 'Gây khó cho ' + escapeHtml(entry.against.map(nameFor).join(", ")) :
+      (entry.against.length ? 'Gây khó cho ' + escapeHtml(entry.against.map(id =>
+        nameFor(id) + (id === planned ? " (định chơi)" : "")).join(", ")) :
         !isRank && entry.bans ? 'Ưu tiên cấm ở giải' : 'Ưu tiên theo tier chung') + '</span>' +
-      (entry.bans ? '<span>Bị cấm ' + entry.bans + '/' + pro.total + ' ván đấu giải</span>' : '') +
+      (esportsView?.total && (entry.shownBans || entry.bans) ? '<span>Bị cấm ' + entry.shownBans + '/' +
+        esportsView.total + ' ván đang xem</span>' : '') +
       '</span></button>').join("") + '</div>' : '';
   }
 
-  function assignLineup(ids) {
+  function assignLineup(ids, pins) {
+    const pinned = {};
+    let occupied = 0;
+    for (const [index, position] of positions.entries()) {
+      const id = pins?.[position];
+      if (!ids.includes(id) || !fitsLane(id, position) || Object.values(pinned).includes(id)) continue;
+      pinned[position] = id;
+      occupied |= 1 << index;
+    }
     // Keep the best assignment for each set of occupied lanes.
-    let assignments = new Map([[0, { score: 0, byLane: {} }]]);
-    for (const id of ids) {
+    let assignments = new Map([[occupied, { score: 0, byLane: pinned }]]);
+    for (const id of ids.filter(id => !Object.values(pinned).includes(id))) {
       const next = new Map(assignments);
       for (const [mask, assignment] of assignments) {
         for (const [index, position] of positions.entries()) {
@@ -402,9 +440,19 @@
 
   let suggestedLane = "";
   let lineupSide;
+  let lineupPicks = [];
 
-  function renderLineup(picks, assigned, side, team, active) {
+  function renderLineup(picks, assigned, side, team, active, pins) {
     const current = $("counter-lineup");
+    lineupPicks = picks;
+    lineupSide = side;
+    $("lineup-pin-panel").hidden = opponentOnly || !picks.length;
+    $("lineup-pins").innerHTML = opponentOnly ? "" : picks.map(id =>
+      '<label>' + escapeHtml(nameFor(id)) + '<select data-pin-hero="' + escapeHtml(id) +
+      '"><option value="">Tự xếp</option>' + positions.filter(position => fitsLane(id, position)).map(position =>
+        '<option value="' + escapeHtml(position) + '"' + (pins?.[position] === id ? " selected" : "") +
+        (pins?.[position] && pins[position] !== id && picks.includes(pins[position]) ? " disabled" : "") + '>' +
+        escapeHtml(lanePools[position].label) + '</option>').join("") + '</select></label>').join("");
     const focused = current.contains(document.activeElement) ? document.activeElement.dataset.suggestLane : undefined;
     if (opponentOnly) {
       current.innerHTML = '<div class="lineup-head"><h4>Đường của bạn</h4></div><div class="role-bar" role="group" aria-label="Đường của bạn">' +
@@ -422,7 +470,8 @@
         const id = assigned[position];
         const label = lanePools[position].label;
         const title = filterIcon("lane-" + laneIcons[position]) + '<strong>' + escapeHtml(label) + '</strong>';
-        if (id) return '<li class="lineup-filled">' + title + '<span>' + escapeHtml(nameFor(id)) + '</span></li>';
+        if (id) return '<li class="lineup-filled">' + title + '<span>' + escapeHtml(nameFor(id)) +
+          (pins?.[position] === id ? " · Đã ghim" : "") + '</span></li>';
         const empty = title + '<span>Thiếu tướng</span>';
         return active ? '<li><button type="button" class="lineup-missing" data-suggest-lane="' +
           escapeHtml(position) + '" aria-pressed="' + (suggestedLane === position) + '">' + empty +
@@ -430,7 +479,22 @@
       }).join("") + '</ul>' + (unassigned.length ? '<p class="counter-note">Chưa xếp được vị trí cho ' +
         escapeHtml(unassigned.map(nameFor).join(", ")) + '.</p>' : "");
     if (focused) current.querySelector('[data-suggest-lane="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
-    lineupSide = side;
+  }
+
+  function pairSynergy(a, aLane, b, bLane, allies, opponents) {
+    const positions = { ...allies, [aLane]: a, [bLane]: b };
+    const combo = window.DRAFT_TEAM_COMBOS.find(({ heroes, threats = [] }) =>
+      heroes[a] === aLane && heroes[b] === bLane &&
+      Object.entries(heroes).every(([id, lane]) => positions[lane] === id) &&
+      !threats.some(id => opponents.has(id)));
+    const partner = vietnamPartners.some(({ hero, lane, ally }) =>
+      (hero === a && lane === aLane && ally === b) || (hero === b && lane === bLane && ally === a));
+    const evidence = pro?.record(a, "with", b);
+    return {
+      points: (combo ? 2 : partner ? 0.75 : 0) + (!isRank && evidence ? pro.adjustment([evidence]) : 0),
+      note: combo?.plan ?? (partner ? "Có dữ liệu phối hợp từ AOV Update VN." :
+        evidence?.rows.length ? gamesSummary(evidence) : "Lấp hai đường còn thiếu."),
+    };
   }
 
   let scannedDraft = null;
@@ -482,20 +546,33 @@
     const side = scanned ? $("draft-perspective").value : turn?.side ?? $("draft-perspective").value;
     const picks = opponentOnly ? [] : scanned ? observedPicks("blue") : game.turns
       .filter(row => row.kind === "pick" && row.side === side).flatMap(row => row.ids);
-    const assigned = assignLineup(picks);
+    const pins = game.lanePins?.[side];
+    const assigned = assignLineup(picks, pins);
     const missing = positions.filter(position => !assigned[position]);
     if (opponentOnly) suggestedLane ||= positions[0];
     else if (lineupSide !== side || !missing.includes(suggestedLane)) suggestedLane = "";
-    renderLineup(picks, assigned, side, nameOf(rules.onSide(game, side)), active && picks.length < 5);
+    renderLineup(picks, assigned, side, nameOf(rules.onSide(game, side)), active && picks.length < 5, pins);
     $("draft-favorites").hidden = !active;
     evidenceByHero = new Map();
+    renderedPairs = [];
+    const showPlan = turn?.kind === "ban" && !hidden && !opponentOnly && !scanned;
+    $("plan-controls").hidden = !showPlan;
+    const planOptions = showPlan ? roster.filter(({ id }) => !rules.eligibility(state, { ...turn, kind: "pick" })(id)) : [];
+    const intended = game.planned?.[turn?.team];
+    const planned = planOptions.some(({ id }) => id === intended) ? intended : "";
+    if (showPlan) {
+      $("planned-hero").innerHTML = '<option value="">Chưa chọn</option>' + planOptions.map(({ id }) =>
+        '<option value="' + escapeHtml(id) + '">' + escapeHtml(nameFor(id)) + '</option>').join("");
+      $("planned-hero").value = planned;
+    }
     if (turn?.kind === "ban" && !hidden && !selectedTarget) {
-      $("counter-results").innerHTML = renderBanSuggestions(turn, picks);
+      $("counter-results").innerHTML = renderBanSuggestions(turn, picks, planned);
       featuredHeroes = new Map();
       return;
     }
     const focus = suggestedLane || lane;
-    const needed = active && picks.length < 5 ? (focus ? [focus] : missing) : [];
+    const pairTurn = !opponentOnly && !hidden && !scanned && turn?.kind === "pick" && turn.count === 2;
+    const needed = active && picks.length < 5 ? (focus && !pairTurn ? [focus] : missing) : [];
     const allies = new Set(picks);
     const teamStyles = new Set(Object.entries(assigned).map(([position, id]) => vietnamProfiles[position]?.[id]?.[0]).filter(Boolean));
     const combosByHero = new Map();
@@ -558,8 +635,12 @@
       if (pro) {
         const relevant = [...matchupTargets.map(id => pro.record(entry.id, "against", id)),
           ...picks.map(id => pro.record(entry.id, "with", id))].filter(record => record.rows.length);
-        const overall = pro.record(entry.id);
-        const visible = [...relevant.sort((a, b) => b.rows.length - a.rows.length), overall].filter(record => record.rows.length);
+        const display = esportsView ?? pro;
+        const visible = [...matchupTargets.map(id => display.record(entry.id, "against", id)),
+          ...picks.map(id => display.record(entry.id, "with", id))].filter(record => record.rows.length)
+          .sort((a, b) => b.rows.length - a.rows.length);
+        const overall = display.record(entry.id);
+        if (overall.rows.length) visible.push(overall);
         if (visible.length) evidenceByHero.set(entry.id, visible);
         entry.proScore = !isRank && !opponentOnly ? pro.adjustment(relevant) : 0;
       }
@@ -582,6 +663,9 @@
       const partnerBonus = Math.min(partnerMatches.get(entry.id)?.size ?? 0, 2) * 0.75;
       entry.score = 2 * entry.good.size - risk - softRisk + (entry.tier?.weight ?? 0) +
         (combosByHero.get(entry.id)?.points ?? 0) + partnerBonus + styleBonus + (entry.proScore ?? 0);
+      entry.laneScores = Object.fromEntries(entry.fitLanes.map(position => [position,
+        entry.score - (entry.tier?.weight ?? 0) + (tierFor(entry.id, [position])?.weight ?? 0) +
+        (favoriteMode === "prefer" && entry.favoriteLanes.includes(position) ? 1 : 0)]));
     }
     if (active && favoriteMode === "only") recommendations = recommendations.filter(entry => entry.favoriteLanes.length);
     recommendations.sort((a, b) =>
@@ -590,6 +674,11 @@
       Number(dominated.has(a)) - Number(dominated.has(b)) ||
       a.bad.size - b.bad.size || a.mixed.size - b.mixed.size ||
       b.verified.size - a.verified.size || b.good.size - a.good.size || nameFor(a.id).localeCompare(nameFor(b.id), "vi"));
+    if (pairTurn) {
+      renderedPairs = window.DRAFT_PICK_PAIRS(recommendations, missing.includes(focus) ? focus : "",
+        id => rules.heroKey(state.settings, id), (a, aLane, b, bLane) => pairSynergy(a, aLane, b, bLane, assigned, opponents));
+      if (focus && missing.includes(focus)) recommendations = recommendations.filter(entry => entry.fitLanes.includes(focus));
+    }
     const featuredLanes = needed.length > 1 ? featuredByLane(recommendations) : new Map();
     if (featuredLanes.size) recommendations.sort((a, b) =>
       (active && favoriteMode === "prefer" ? Number(Boolean(b.favoriteLanes.length)) - Number(Boolean(a.favoriteLanes.length)) : 0) ||
@@ -689,6 +778,11 @@
       needed.length ? "Hiện không có tướng khả dụng cho vị trí này." : rows.length ? "Hiện không có tướng khắc chế khả dụng." : opponents.size ?
       "Chưa có dữ liệu cho các tướng đối thủ đã chốt." : "Bạn cũng có thể tra kèo thủ công bên dưới.";
     $("counter-results").innerHTML = '<p class="counter-status">' + escapeHtml(status) + '</p>' +
+      (renderedPairs.length ? '<h4>Gợi ý chọn hai tướng</h4><div class="counter-cards pick-pairs">' +
+        renderedPairs.map(({ ids, lanes, note }, index) => '<button type="button" class="counter-card" data-pick-pair="' +
+          index + '" aria-pressed="' + ids.every(id => selection.includes(id)) + '"><span class="counter-copy"><strong>' +
+          escapeHtml(ids.map((id, slot) => nameFor(id) + " · " + lanePools[lanes[slot]].label).join(" + ")) + '</strong><span>' +
+          escapeHtml(note) + '</span></span><span class="counter-action">Chọn cặp</span></button>').join("") + '</div>' : '') +
       completeCombos.map(combo => '<p class="counter-note counter-synergy"><strong>Đã ghép ' +
         escapeHtml(comboName(combo)) + '</strong>. ' + escapeHtml(combo.plan) + comboWarning(combo) + '</p>').join("") +
       (cards.length ? '<div class="counter-cards">' + cards.slice(0, 3).join("") + '</div>' :
@@ -819,6 +913,7 @@
       tell(nameFor(id) + ". " + reason);
       return;
     }
+    pendingPair = undefined;
     if (selection.includes(id)) {
       selection = selection.filter(value => value !== id);
     } else {
@@ -877,6 +972,13 @@
       tell("Đội hình chưa hợp lệ. Hãy kiểm tra lựa chọn và quy định trùng tướng.");
       return;
     }
+    if (pendingPair?.ids.every(id => selection.includes(id))) {
+      const game = state.games.at(-1);
+      game.lanePins ??= {};
+      game.lanePins[turn.side] ??= {};
+      pendingPair.lanes.forEach((position, index) => { game.lanePins[turn.side][position] = pendingPair.ids[index]; });
+    }
+    pendingPair = undefined;
     selection = [];
     clock = initialClock();
     save();
@@ -897,12 +999,18 @@
   }
 
   function undo() {
+    pendingPair = undefined;
     if (selection.length) {
       selection = [];
       tell("");
     } else {
       const action = rules.undo(state);
       if (!action) return;
+      const game = state.games.at(-1);
+      for (const [side, pins] of Object.entries(game.lanePins ?? {})) {
+        const picks = game.turns.filter(row => row.kind === "pick" && row.side === side).flatMap(row => row.ids);
+        for (const position of positions) if (!picks.includes(pins[position])) delete pins[position];
+      }
       clock = initialClock();
       save();
       tell(action === "result" ? "Đã mở lại kết quả của ván trước." : action === "skip" ? "Đã mở lại các lượt cấm." : "Đã hoàn tác lượt vừa chốt.");
@@ -1028,6 +1136,7 @@
     state = rules.start(structuredClone(state.settings));
     delete state.settings.legacyRankBans;
     selection = [];
+    pendingPair = undefined;
     clock = initialClock();
     document.dispatchEvent(new Event("draft-reset"));
     save();
@@ -1187,19 +1296,60 @@
     suggestedLane = suggestedLane === position ? "" : position;
     renderDraft();
   });
+  $("lineup-pins").addEventListener("change", event => {
+    const id = event.target.dataset.pinHero;
+    const position = event.target.value;
+    if (!lineupPicks.includes(id)) return;
+    const game = state.games.at(-1);
+    game.lanePins ??= {};
+    const pins = game.lanePins[lineupSide] ??= {};
+    if (position && (!fitsLane(id, position) || (pins[position] !== id && lineupPicks.includes(pins[position])))) return;
+    for (const lane of positions) if (pins[lane] === id) delete pins[lane];
+    if (position) pins[position] = id;
+    pendingPair = undefined;
+    save();
+    renderDraft();
+    $("lineup-pins").querySelector('[data-pin-hero="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+  });
+  $("planned-hero").addEventListener("change", event => {
+    const turn = rules.activeTurn(state);
+    if (turn?.kind !== "ban") return;
+    const game = state.games.at(-1);
+    game.planned ??= {};
+    game.planned[turn.team] = event.target.value;
+    save();
+    renderDraft();
+  });
   $("counter-results").addEventListener("click", event => {
+    const pairButton = event.target.closest("[data-pick-pair]");
+    if (pairButton) {
+      const pair = renderedPairs[Number(pairButton.dataset.pickPair)];
+      const turn = rules.activeTurn(state);
+      if (!pair || turn?.kind !== "pick" || turn.count !== 2 || !rules.validSelection(state, pair.ids)) return;
+      pendingPair = pair;
+      selection = [...pair.ids];
+      tell("");
+      renderDraft();
+      $("commit").focus({ preventScroll: true });
+      return;
+    }
     const gameButton = event.target.closest("[data-esports-hero]");
     if (gameButton) {
       const id = gameButton.dataset.esportsHero;
       const records = evidenceByHero.get(id);
       if (!records?.length) return;
       $("esports-dialog-title").textContent = "Các ván của " + nameFor(id);
+      const overall = records.at(-1);
+      const teams = new Set(overall.rows.map(({ game, side }) => side === 0 ? game.blue : game.red));
+      $("esports-profile").textContent = nameFor(id) + " · " + overall.wins + " thắng / " +
+        overall.rows.length + " ván · " + teams.size + " đội đã chọn trong phạm vi đang xem.";
       $("esports-game-list").innerHTML = records.map((record, index) =>
         '<details class="counter-more"' + (index === 0 ? ' open' : '') + '><summary>' +
         escapeHtml(gamesSummary(record)) + '</summary><ol class="esports-games">' +
         record.rows.map(({ game, won }) => '<li>' + escapeHtml(game.league + " · " +
-          game.date.split("-").reverse().join("/") + " · " + game.blue + " – " + game.red +
-          " · Ván " + game.game + " · " + (won ? "Thắng" : "Thua")) + '</li>').join("") + '</ol></details>').join("");
+          game.date.split("-").reverse().join("/")) + ' · ' + [game.blue, game.red].map(team =>
+            '<button type="button" class="quiet" data-esports-team="' + escapeHtml(team) + '">' + escapeHtml(team) + '</button>'
+          ).join(" – ") + ' · Ván ' + game.game + ' · ' + (won ? "Thắng" : "Thua") + '</li>').join("") + '</ol></details>').join("");
       $("esports-dialog").showModal();
       return;
     }
@@ -1210,6 +1360,22 @@
       $("counter-results").querySelector('[data-counter-pick="' + hero + '"]')?.focus({ preventScroll: true });
     }
   });
+  $("esports-game-list").addEventListener("click", event => {
+    const team = event.target.closest("[data-esports-team]")?.dataset.esportsTeam;
+    if (!team) return;
+    const games = viewedGames.filter(game => game.blue === team || game.red === team);
+    const wins = games.filter(game => game.blueWon === (game.blue === team)).length;
+    const picks = new Map();
+    for (const game of games) {
+      for (const id of game.picks[game.blue === team ? 0 : 1]) picks.set(id, (picks.get(id) ?? 0) + 1);
+    }
+    const top = [...picks].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, count]) => nameFor(id) + " (" + count + ")");
+    $("esports-profile").textContent = team + " · " + wins + " thắng / " + games.length +
+      " ván trong phạm vi đang xem. Chọn nhiều nhất: " + top.join(", ") + ".";
+  });
+  for (const id of ["esports-region", "esports-league", "esports-from", "esports-to"]) {
+    $(id).addEventListener("change", updateEsportsView);
+  }
   $("favorite-lane").innerHTML = positions.map(position => '<option value="' + escapeHtml(position) + '">' +
     escapeHtml(lanePools[position].label) + '</option>').join("");
   $("favorite-mode").value = favoriteMode;
@@ -1253,19 +1419,34 @@
   $("export").disabled = false;
   renderRoute();
   tell("");
-  fetch("./esports-games.json").then(response => {
+  async function loadEsports(url) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw Error("Esports snapshot unavailable");
-    return response.json();
-  }).then(({ games, source, syncedAt }) => {
-    pro = window.DRAFT_ESPORTS(games);
+    const snapshot = await response.json();
+    const { games, source, syncedAt } = snapshot;
+    if (games?.length !== 200 ||
+        !/^https:\/\/github\.com\/tienanhkz\/ATG-Repository\/blob\/[0-9a-f]{7,40}\/data\/esports\.json$/.test(source) ||
+        !Number.isFinite(Date.parse(syncedAt))) throw Error("Invalid esports snapshot");
+    if (esportsSnapshot && (Date.parse(esportsSnapshot.syncedAt) > Date.parse(syncedAt) ||
+        Date.parse(esportsSnapshot.syncedAt) === Date.parse(syncedAt) &&
+        (esportsSnapshot.archive?.length ?? 0) >= (snapshot.archive?.length ?? 0))) return;
+    const index = window.DRAFT_ESPORTS(games);
+    esportsSnapshot = snapshot;
+    pro = index;
     const date = iso => iso.slice(0, 10).split("-").reverse().join("/");
     $("esports-source").innerHTML = pro.total + ' ván đấu giải từ ' + date(games.at(-1).date) +
       ' đến ' + date(games[0].date) + '. Đồng bộ ' + escapeHtml(new Intl.DateTimeFormat("vi-VN", {
         timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short",
       }).format(new Date(syncedAt))) + '. Thống kê cặp ảnh hưởng tối đa 0,5 điểm trong bàn Đấu giải, với ít nhất 10 ván và 3 đội sử dụng tướng. ' +
+      'Bộ lọc chỉ đổi số liệu hiển thị. ' + (snapshot.archive ? snapshot.archive.length + ' ván trong kho. ' : '') +
       '<a href="' + escapeHtml(source) + '" target="_blank" rel="noopener">Dữ liệu Liquipedia qua ATG</a>';
-    if (route().view === "draft") renderDraft();
-  }).catch(() => { $("esports-source").textContent = "Dữ liệu từng ván đấu giải hiện chưa tải được."; });
+    $("esports-filters").hidden = false;
+    updateEsportsView();
+  }
+  Promise.allSettled([loadEsports("./esports-games.json"),
+    loadEsports("https://raw.githubusercontent.com/voliad/ho-tro-ban-pick/main/app/draft/esports-games.json")]).then(() => {
+    if (!esportsSnapshot) $("esports-source").textContent = "Dữ liệu từng ván đấu giải hiện chưa tải được.";
+  });
   setInterval(tick, 200);
 })();
 

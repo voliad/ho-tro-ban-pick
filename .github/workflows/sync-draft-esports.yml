@@ -1,0 +1,40 @@
+name: Sync draft esports data
+
+on:
+  schedule:
+    - cron: '19 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: draft-esports-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate and refresh the snapshot
+        run: |
+          upstream="https://github.com/tienanhkz/ATG-Repository"
+          sha=$(git ls-remote "$upstream.git" HEAD | cut -f 1)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          curl -fsSL --retry 2 --max-time 90 +            "https://raw.githubusercontent.com/tienanhkz/ATG-Repository/$sha/data/esports.json" +            -o "$RUNNER_TEMP/atg-esports.json"
+          node scripts/import-draft-esports.mjs "$RUNNER_TEMP/atg-esports.json" "$upstream/blob/$sha/data/esports.json"
+          node scripts/benchmark-draft-esports.cjs
+      - name: Publish the reviewed snapshot
+        run: |
+          git diff --quiet -- app/draft/esports-games.json && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app/draft/esports-games.json
+          git commit -m 'Refresh validated draft esports data'
+          git push origin HEAD:main
