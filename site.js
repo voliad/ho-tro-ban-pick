@@ -439,7 +439,13 @@
       if (heroes) heroList = response.data;
       const initialQuery = new URLSearchParams(location.search).get("q") ?? "";
       const gear = kind === "items";
-      container.innerHTML = nav + sourceNote(response) + '<div class="toolbar">' +
+      const trialGear = gear ? '<details class="panel reference"><summary>Trang bị trên Máy Chủ Thử Nghiệm</summary>' +
+        '<p>Ghi chú ngày 01/12/2026. Xem danh mục bên dưới để tra trang bị đang dùng.</p>' +
+        '<ul><li><strong>Dao găm</strong> · Giá 290 → 300 vàng.</li>' +
+        '<li><strong>Huyết thạch</strong> · Mới · 300 vàng · +8% hút máu phép.</li>' +
+        '<li><strong>Đinh ba sấm sét</strong> · Mới · 820 vàng · +35 công vật lý · +12% chí mạng. Ghép từ Kiếm ngắn và Găng tay.</li></ul>' +
+        '<a class="subtle-link" href="https://github.com/tienanhkz/ATG-Repository/blob/231f878/patch-note.html#L167">Nguồn ghi chú ATG</a></details>' : "";
+      container.innerHTML = nav + sourceNote(response) + trialGear + '<div class="toolbar">' +
         search("wiki-search", "Tìm trong danh mục…") + (heroes ?
         '<label class="field plain"><span>Vị trí</span><select id="wiki-lane"><option value="">Tất cả</option>' +
         Object.entries(lanes).map(([k, name]) => '<option value="' + k + '">' + name + '</option>').join("") + '</select></label>' : "") +
