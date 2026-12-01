@@ -27,7 +27,8 @@ jobs:
           upstream="https://github.com/tienanhkz/ATG-Repository"
           sha=$(git ls-remote "$upstream.git" HEAD | cut -f 1)
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
-          curl -fsSL --retry 2 --max-time 90 +            "https://raw.githubusercontent.com/tienanhkz/ATG-Repository/$sha/data/esports.json" +            -o "$RUNNER_TEMP/atg-esports.json"
+          data_url="https://raw.githubusercontent.com/tienanhkz/ATG-Repository/$sha/data/esports.json"
+          curl -fsSL --retry 2 --max-time 90 "$data_url" -o "$RUNNER_TEMP/atg-esports.json"
           node scripts/import-draft-esports.mjs "$RUNNER_TEMP/atg-esports.json" "$upstream/blob/$sha/data/esports.json"
           node scripts/benchmark-draft-esports.cjs
       - name: Publish the reviewed snapshot
