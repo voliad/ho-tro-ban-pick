@@ -251,6 +251,10 @@ button.lineup-missing { min-height: 44px; }
 .counter-actions { display: grid; gap: .35rem; }
 .counter-evidence { font-size: .85em; color: var(--color-muted); }
 .esports-games li { margin-block: .35rem; }
+.pick-pairs { margin-block: .5rem; }
+#plan-controls { margin-block: .5rem; }
+#esports-filters { margin-top: .5rem; }
+#esports-profile ul { margin-block: .4rem; }
 .counter-card { display: flex; gap: .5rem; align-items: center; padding: .35rem; min-width: 0; min-height: 44px; text-align: left; border: 1px solid var(--color-rule); background: var(--color-paper-3); color: var(--color-ink); }
 .counter-featured { background: var(--color-recommendation-bg); border-color: var(--color-recommendation-line); padding: .45rem; }
 .counter-featured .counter-avatar { width: 2.8rem; height: 2.8rem; }

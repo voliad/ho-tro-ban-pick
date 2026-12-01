@@ -6,7 +6,7 @@
   <meta name="description" content="Bàn cấm chọn và ghi kết quả thi đấu Liên Quân Mobile cho trọng tài, ban tổ chức và huấn luyện viên.">
   <meta name="theme-color" content="#101213">
   <title>Draft Desk | Liên Quân Mobile</title>
-  <link rel="stylesheet" href="./style.css?v=esports-evidence">
+  <link rel="stylesheet" href="./style.css?v=draft-planning">
   <script src="./heroes.js" defer></script>
   <script src="./rules.js?v=shared-pick-order" defer></script>
   <script src="./counters.js?v=qzadd-five-lanes" defer></script>
@@ -15,8 +15,9 @@
   <script src="./qzadd-tiers.js?v=weighted-tier" defer></script>
   <script src="./lane-pools.js?v=2" defer></script>
   <script src="./vietnam-meta.js?v=weighted-tier" defer></script>
-  <script src="./esports-evidence.js" defer></script>
-  <script src="./app.js?v=esports-evidence" defer></script>
+  <script src="./esports-evidence.js?v=archive" defer></script>
+  <script src="./pick-pairs.js" defer></script>
+  <script src="./app.js?v=draft-planning" defer></script>
   <script src="./airplay.js?v=keep-confirmed" defer></script>
   <script src="./vendor/peerjs-1.5.5.min.js" defer></script>
   <script src="./vendor/qrcodejs-1.0.0.min.js" defer></script>
@@ -181,6 +182,13 @@
               <button type="button" id="opponent-back" class="quiet opponent-jump" hidden>Về kho tướng</button>
             </div>
             <div id="counter-lineup" class="counter-lineup"></div>
+            <details id="lineup-pin-panel" class="counter-more" hidden>
+              <summary>Ghim vị trí</summary>
+              <div id="lineup-pins" class="counter-controls"></div>
+            </details>
+            <div id="plan-controls" class="counter-controls" hidden>
+              <label>Tướng định chơi <select id="planned-hero"></select></label>
+            </div>
             <details id="draft-favorites" class="counter-more">
               <summary>Tướng tủ theo đường</summary>
               <div class="counter-controls">
@@ -191,12 +199,21 @@
               </div>
               <p id="favorite-list" class="counter-note" aria-live="polite"></p>
             </details>
+            <details class="counter-more"><summary>Lọc dữ liệu đấu giải</summary>
+            <p class="counter-note" id="esports-source">Đang tải dữ liệu từng ván đấu giải…</p>
+            <div id="esports-filters" class="counter-controls" hidden>
+              <label>Khu vực <select id="esports-region"><option value="">Tất cả</option><option value="VN">Việt Nam</option><option value="TH">Thái Lan</option><option value="TW">Đài Loan</option><option value="INT">Quốc tế</option></select></label>
+              <label>Giải <select id="esports-league"></select></label>
+              <label>Từ ngày <input type="date" id="esports-from"></label>
+              <label>Đến ngày <input type="date" id="esports-to"></label>
+            </div>
+            <p class="counter-note" id="esports-filter-note" aria-live="polite"></p>
+            </details>
             <div id="counter-results" aria-live="polite"></div>
             <details class="counter-more"><summary>Tra kèo và nguồn dữ liệu</summary>
             <p class="counter-note">Phối hợp đội hình dựa trên ảnh của @laihungtv. Tướng giúp ghép bài được cộng 1 điểm, tướng hoàn thiện bài được cộng 2 điểm. Nếu đối thủ đã chốt tướng gây khó cho bài, điểm phối hợp giảm 1. Mỗi tướng chỉ nhận điểm từ một bài phù hợp nhất.</p>
             <p class="counter-note">Mỗi đối thủ được tính một lần. Kèo thuận cộng 2 điểm. Kèo bất lợi trừ từ 1,5 điểm (B−) đến 4,5 điểm (SSS), mặc định trừ 3 điểm. Tier của tướng gợi ý điều chỉnh tối đa 1,5 điểm. Kèo trái chiều không cộng hoặc trừ điểm kèo.</p>
             <p class="counter-note">Tier chung tính theo đường, với trọng số AOV Update VN : Qzadd là 3:1 trong rank và 2:1 trong đấu giải. Nếu chỉ có điểm từ một nguồn, công cụ dùng điểm đó. <a href="/ho-tro-ban-pick/tier-list">Xem bảng Qzadd</a></p>
-            <p class="counter-note" id="esports-source">Đang tải dữ liệu từng ván đấu giải…</p>
             <label class="counter-single-target">Tướng đối thủ <select id="counter-target"></select></label>
             <p class="counter-note">Tra chéo đọc kèo theo chiều ngược từ bảng Qzadd. Gợi ý theo cơ chế dựa trên kỹ năng và tình huống trong trận.</p>
             <p class="counter-note">Gợi ý theo cơ chế là nhận định chiến thuật, không phải tỷ lệ thắng.</p>
@@ -274,6 +291,7 @@
       <h2 id="esports-dialog-title">Các ván đấu giải</h2>
       <button class="quiet" autofocus>Đóng</button>
     </form>
+    <div id="esports-profile" class="counter-note" aria-live="polite"></div>
     <div id="esports-game-list"></div>
   </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
