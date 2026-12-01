@@ -288,6 +288,75 @@
 
   const positions = Object.keys(lanePools);
   const fitsLane = (id, position) => lanePools[position].main.has(id) || lanePools[position].extra.has(id);
+  const favoriteKey = "aov-draft-favorites-v1";
+  let favoriteMode = "all";
+  let favorites = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(favoriteKey));
+    favorites = Object.fromEntries(positions.map(position => [position,
+      Array.isArray(saved?.lanes?.[position]) ? saved.lanes[position].filter(id => heroesById.has(id) && fitsLane(id, position)) : []]));
+    if (["prefer", "only"].includes(saved?.mode)) favoriteMode = saved.mode;
+  } catch { /* A blocked storage API still permits session use. */ }
+  let pro;
+  let evidenceByHero = new Map();
+
+  function renderFavorites(changeLane = false) {
+    const position = $("favorite-lane").value;
+    const list = favorites[position] ?? [];
+    const select = $("favorite-hero");
+    if (changeLane) select.innerHTML = roster.filter(({ id }) => fitsLane(id, position)).map(({ id }) =>
+      '<option value="' + escapeHtml(id) + '">' + escapeHtml(nameFor(id)) + '</option>').join("");
+    $("favorite-toggle").textContent = list.includes(select.value) ? "Bỏ khỏi tướng tủ" : "Thêm tướng tủ";
+    $("favorite-list").textContent = list.length ? list.map(nameFor).join(", ") : "Chưa có tướng tủ ở đường này.";
+  }
+
+  function saveFavorites() {
+    try { localStorage.setItem(favoriteKey, JSON.stringify({ mode: favoriteMode, lanes: favorites })); }
+    catch { tell("Trình duyệt chưa cho lưu tướng tủ. Bạn vẫn có thể dùng trong phiên này."); }
+  }
+
+  function gamesSummary({ kind, other, rows, wins }) {
+    const context = kind === "with" ? "Cùng " + nameFor(other) :
+      kind === "against" ? "Gặp " + nameFor(other) : "Được chọn ở giải";
+    return context + " · " + wins + " thắng / " + rows.length + " ván";
+  }
+
+  function renderBanSuggestions(turn, picks) {
+    const reason = rules.eligibility(state, turn);
+    const threats = new Map();
+    const conflicting = new Map();
+    for (const { target, pairs, tactical } of counterRows) {
+      if (tactical) continue;
+      for (const ally of picks) {
+        const add = (map, id, victim) => {
+          if (!map.has(id)) map.set(id, new Set());
+          map.get(id).add(victim);
+        };
+        if (target === ally) {
+          for (const id of pairs[0]) add(threats, id, ally);
+          for (const id of pairs[1]) add(conflicting, id, ally);
+        } else {
+          if (pairs[1].includes(ally)) add(threats, target, ally);
+          if (pairs[0].includes(ally)) add(conflicting, target, ally);
+        }
+      }
+    }
+    const choices = roster.filter(({ id }) => !reason(id)).map(({ id }) => ({
+      id, bans: pro?.bans.get(id) ?? 0, tier: tierFor(id)?.weight ?? 0,
+      against: [...(threats.get(id) ?? [])].filter(ally => !conflicting.get(id)?.has(ally)),
+    })).filter(entry => entry.against.length || (!isRank && entry.bans) || entry.tier > 0);
+    choices.sort((a, b) => b.against.length - a.against.length ||
+      (isRank ? 0 : b.bans - a.bans) || b.tier - a.tier || nameFor(a.id).localeCompare(nameFor(b.id), "vi"));
+    return choices.length ? '<h4>Gợi ý cấm</h4><div class="counter-cards">' + choices.slice(0, 3).map(entry =>
+      '<button type="button" class="counter-card" data-counter-pick="' + escapeHtml(entry.id) +
+      '" aria-pressed="' + selection.includes(entry.id) + '"><span class="counter-avatar">' +
+      portrait(heroesById.get(entry.id)) + '</span>' +
+      '<span class="counter-copy"><strong>' + escapeHtml(nameFor(entry.id)) + '</strong><span>' +
+      (entry.against.length ? 'Gây khó cho ' + escapeHtml(entry.against.map(nameFor).join(", ")) :
+        !isRank && entry.bans ? 'Ưu tiên cấm ở giải' : 'Ưu tiên theo tier chung') + '</span>' +
+      (entry.bans ? '<span>Bị cấm ' + entry.bans + '/' + pro.total + ' ván đấu giải</span>' : '') +
+      '</span></button>').join("") + '</div>' : '';
+  }
 
   function assignLineup(ids) {
     // Keep the best assignment for each set of occupied lanes.
@@ -418,6 +487,13 @@
     if (opponentOnly) suggestedLane ||= positions[0];
     else if (lineupSide !== side || !missing.includes(suggestedLane)) suggestedLane = "";
     renderLineup(picks, assigned, side, nameOf(rules.onSide(game, side)), active && picks.length < 5);
+    $("draft-favorites").hidden = !active;
+    evidenceByHero = new Map();
+    if (turn?.kind === "ban" && !hidden && !selectedTarget) {
+      $("counter-results").innerHTML = renderBanSuggestions(turn, picks);
+      featuredHeroes = new Map();
+      return;
+    }
     const focus = suggestedLane || lane;
     const needed = active && picks.length < 5 ? (focus ? [focus] : missing) : [];
     const allies = new Set(picks);
@@ -454,7 +530,7 @@
         if (!candidates.has(id)) candidates.set(id, { id, good: new Map(), bad: new Map(), mixed: new Map(), verified: new Set() });
       }
     }
-    const recommendations = picks.length >= 5 && !selectedTarget ? [] : needed.length ? roster.filter(({ id }) =>
+    let recommendations = picks.length >= 5 && !selectedTarget ? [] : needed.length ? roster.filter(({ id }) =>
       !reason(id) && needed.some(position => fitsLane(id, position))).map(({ id }) =>
       candidates.get(id) ?? { id, good: new Map(), bad: new Map(), mixed: new Map(), verified: new Set() }) :
       [...candidates.values()].filter(entry => (entry.good.size || entry.mixed.size || combosByHero.has(entry.id) || partnerMatches.has(entry.id)) &&
@@ -467,13 +543,26 @@
     const { board } = window.QZADD_TIERS;
     const evidenceLanes = labels => [...new Set(labels.map(label => label.split(" · ")[0]))]
       .filter(lane => Object.hasOwn(board, lane));
+    const matchupTargets = [...new Set([...opponents, ...rows.filter(() => selectedTarget).map(row => row.target)])];
     for (const entry of recommendations) {
       const fitLanes = needed.filter(position => fitsLane(entry.id, position)).sort((a, b) =>
+        (favoriteMode === "all" ? 0 : Number(Boolean(favorites[b]?.includes(entry.id))) -
+          Number(Boolean(favorites[a]?.includes(entry.id)))) ||
         Number(lanePools[b].main.has(entry.id)) - Number(lanePools[a].main.has(entry.id)) ||
         (tierFor(entry.id, [b])?.weight ?? 0) - (tierFor(entry.id, [a])?.weight ?? 0));
       entry.tier = tierFor(entry.id, fitLanes.length ? fitLanes :
         evidenceLanes([...entry.good.values(), ...entry.mixed.values()].flat()));
       entry.fitLanes = fitLanes;
+      entry.favoriteLanes = fitLanes.filter(position => favorites[position]?.includes(entry.id));
+      if (favoriteMode === "only" && entry.favoriteLanes.length) entry.fitLanes = entry.favoriteLanes;
+      if (pro) {
+        const relevant = [...matchupTargets.map(id => pro.record(entry.id, "against", id)),
+          ...picks.map(id => pro.record(entry.id, "with", id))].filter(record => record.rows.length);
+        const overall = pro.record(entry.id);
+        const visible = [...relevant.sort((a, b) => b.rows.length - a.rows.length), overall].filter(record => record.rows.length);
+        if (visible.length) evidenceByHero.set(entry.id, visible);
+        entry.proScore = !isRank && !opponentOnly ? pro.adjustment(relevant) : 0;
+      }
       const profileLanes = fitLanes.length ? fitLanes : entry.tier ? [entry.tier.lane] : [];
       entry.profiles = new Map(profileLanes
         .map(position => [position, vietnamProfiles[position]?.[entry.id]])
@@ -492,14 +581,18 @@
         .reduce((total, id) => total + 1 + (tierFor(id)?.weight ?? 0) / 4, 0);
       const partnerBonus = Math.min(partnerMatches.get(entry.id)?.size ?? 0, 2) * 0.75;
       entry.score = 2 * entry.good.size - risk - softRisk + (entry.tier?.weight ?? 0) +
-        (combosByHero.get(entry.id)?.points ?? 0) + partnerBonus + styleBonus;
+        (combosByHero.get(entry.id)?.points ?? 0) + partnerBonus + styleBonus + (entry.proScore ?? 0);
     }
-    recommendations.sort((a, b) => b.score - a.score ||
+    if (active && favoriteMode === "only") recommendations = recommendations.filter(entry => entry.favoriteLanes.length);
+    recommendations.sort((a, b) =>
+      (active && favoriteMode === "prefer" ? Number(Boolean(b.favoriteLanes.length)) - Number(Boolean(a.favoriteLanes.length)) : 0) ||
+      b.score - a.score ||
       Number(dominated.has(a)) - Number(dominated.has(b)) ||
       a.bad.size - b.bad.size || a.mixed.size - b.mixed.size ||
       b.verified.size - a.verified.size || b.good.size - a.good.size || nameFor(a.id).localeCompare(nameFor(b.id), "vi"));
     const featuredLanes = needed.length > 1 ? featuredByLane(recommendations) : new Map();
     if (featuredLanes.size) recommendations.sort((a, b) =>
+      (active && favoriteMode === "prefer" ? Number(Boolean(b.favoriteLanes.length)) - Number(Boolean(a.favoriteLanes.length)) : 0) ||
       Number(featuredLanes.has(b.id)) - Number(featuredLanes.has(a.id)));
     const evidenceByLane = labels => {
       const sourcesByLane = new Map();
@@ -530,6 +623,7 @@
     featuredHeroes = new Map(canPick ? recommendations.slice(0, 3).map(({ id }, index) => [id, index + 1]) : []);
     const cards = recommendations.map((entry, index) => {
       const { id, good, bad, mixed, tier, fitLanes } = entry;
+      const records = evidenceByHero.get(id);
       const featuredLane = featuredLanes.get(id);
       const displayTier = featuredLane ? tierFor(id, [featuredLane]) : tier;
       const profileLane = featuredLane ?? (entry.profiles.has(displayTier?.lane) ?
@@ -552,6 +646,7 @@
         '</span><span class="counter-copy"><strong>' + name +
         '</strong>' + (displayTier ? '<span class="counter-tier" data-tier="' + displayTier.tier + '">' +
           tierLabel(displayTier) + ' · ' + lanePools[displayTier.lane].label + '</span>' : '') +
+        (entry.favoriteLanes.length ? '<span>Tướng tủ · ' + entry.favoriteLanes.map(position => lanePools[position].label).join(" / ") + '</span>' : '') +
         (fitLanes.length && (fitLanes.length > 1 && !featuredLane || displayTier?.lane !== (featuredLane ?? fitLanes[0])) ? '<span class="counter-balance" data-fit-lane="' + escapeHtml(featuredLane ?? fitLanes[0]) + '">' +
           (featuredLane ? lanePools[featuredLane].label : fitLanes.map(position => lanePools[position].label).join(" / ")) + '</span>' : '') +
         (playstyle ? '<span class="counter-playstyle" title="AOV Update VN · Beta 55.2">' +
@@ -574,18 +669,24 @@
         rows.filter(row => good.has(row.target) && row.tips[id]).map(row =>
           '<span>' + escapeHtml(row.tips[id]) + '</span>').join("") +
         (bad.size ? '<span class="counter-risk">Bất lợi trước ' + riskDetails(entry) + '</span>' : "") +
-        (mixed.size ? '<span class="counter-risk">Kèo trái chiều với ' + escapeHtml(evidence(mixed)) + '</span>' : "") + '</span>';
-      return canPick ? '<button type="button" class="' + cardClass + '" data-counter-pick="' + id +
+        (mixed.size ? '<span class="counter-risk">Kèo trái chiều với ' + escapeHtml(evidence(mixed)) + '</span>' : "") +
+        (records ? '<span class="counter-evidence">' + escapeHtml(gamesSummary(records[0])) + '</span>' : '') + '</span>';
+      if (canPick && !records) return '<button type="button" class="' + cardClass + '" data-counter-pick="' + id +
         '" aria-pressed="' + selection.includes(id) + '">' + body +
-        '<span class="counter-action">' + (selection.includes(id) ? "Đã chọn" : "Chọn") + '</span></button>' :
-        '<div class="' + cardClass + '">' + body + '</div>';
+        '<span class="counter-action">' + (selection.includes(id) ? "Đã chọn" : "Chọn") + '</span></button>';
+      return '<div class="' + cardClass + '">' + body + (records ? '<div class="counter-actions">' +
+        (canPick ? '<button type="button" class="counter-action" data-counter-pick="' + id +
+          '" aria-pressed="' + selection.includes(id) + '">' + (selection.includes(id) ? "Đã chọn" : "Chọn") + '</button>' : '') +
+        '<button type="button" class="counter-action" data-esports-hero="' + id + '" aria-label="Xem ván của ' + name +
+        '">Xem ván</button></div>' : '') + '</div>';
     });
     const status = picks.length >= 5 && !selectedTarget ? (missing.length ? "Đã chốt đủ 5 tướng, còn vị trí chưa xếp được." :
       "Đội hình đã đủ 5 vị trí.") : needed.length ? (focus ? "Đang gợi ý cho " : "Vị trí đội hình còn thiếu: ") +
       needed.map(position => lanePools[position].label).join(", ") : scanned ? "Nhận diện từ màn hình · bên trái là đội bạn" : selectedTarget ? "Tra cứu kèo đã chọn" :
       combosByHero.size && !opponents.size ? "Gợi ý phối hợp với tướng đồng đội đã chốt" : turn && opponents.size ?
       "Gợi ý cho bên " + sideLabel[turn.side].toLowerCase() + " đang thao tác" : "Chờ đối thủ chốt tướng để gợi ý tự động";
-    const unavailable = needed.length ? "Hiện không có tướng khả dụng cho vị trí này." : rows.length ? "Hiện không có tướng khắc chế khả dụng." : opponents.size ?
+    const unavailable = active && favoriteMode === "only" ? "Chưa có tướng tủ phù hợp đang khả dụng." :
+      needed.length ? "Hiện không có tướng khả dụng cho vị trí này." : rows.length ? "Hiện không có tướng khắc chế khả dụng." : opponents.size ?
       "Chưa có dữ liệu cho các tướng đối thủ đã chốt." : "Bạn cũng có thể tra kèo thủ công bên dưới.";
     $("counter-results").innerHTML = '<p class="counter-status">' + escapeHtml(status) + '</p>' +
       completeCombos.map(combo => '<p class="counter-note counter-synergy"><strong>Đã ghép ' +
@@ -1087,13 +1188,48 @@
     renderDraft();
   });
   $("counter-results").addEventListener("click", event => {
+    const gameButton = event.target.closest("[data-esports-hero]");
+    if (gameButton) {
+      const id = gameButton.dataset.esportsHero;
+      const records = evidenceByHero.get(id);
+      if (!records?.length) return;
+      $("esports-dialog-title").textContent = "Các ván của " + nameFor(id);
+      $("esports-game-list").innerHTML = records.map((record, index) =>
+        '<details class="counter-more"' + (index === 0 ? ' open' : '') + '><summary>' +
+        escapeHtml(gamesSummary(record)) + '</summary><ol class="esports-games">' +
+        record.rows.map(({ game, won }) => '<li>' + escapeHtml(game.league + " · " +
+          game.date.split("-").reverse().join("/") + " · " + game.blue + " – " + game.red +
+          " · Ván " + game.game + " · " + (won ? "Thắng" : "Thua")) + '</li>').join("") + '</ol></details>').join("");
+      $("esports-dialog").showModal();
+      return;
+    }
     const choice = event.target.closest("[data-counter-pick]");
-    if (choice && rules.activeTurn(state)?.kind === "pick") {
+    if (choice && rules.activeTurn(state)) {
       const hero = choice.dataset.counterPick;
       chooseHero(hero);
       $("counter-results").querySelector('[data-counter-pick="' + hero + '"]')?.focus({ preventScroll: true });
     }
   });
+  $("favorite-lane").innerHTML = positions.map(position => '<option value="' + escapeHtml(position) + '">' +
+    escapeHtml(lanePools[position].label) + '</option>').join("");
+  $("favorite-mode").value = favoriteMode;
+  $("favorite-mode").addEventListener("change", event => {
+    favoriteMode = event.target.value;
+    saveFavorites();
+    renderDraft();
+  });
+  $("favorite-lane").addEventListener("change", () => renderFavorites(true));
+  $("favorite-hero").addEventListener("change", () => renderFavorites());
+  $("favorite-toggle").addEventListener("click", () => {
+    const position = $("favorite-lane").value;
+    const id = $("favorite-hero").value;
+    const list = favorites[position] ?? [];
+    favorites[position] = list.includes(id) ? list.filter(other => other !== id) : [...list, id];
+    saveFavorites();
+    renderFavorites();
+    renderDraft();
+  });
+  renderFavorites(true);
   const perspective = $("draft-perspective");
   try {
     applyPerspective(localStorage.getItem(perspectiveKey));
@@ -1117,6 +1253,19 @@
   $("export").disabled = false;
   renderRoute();
   tell("");
+  fetch("./esports-games.json").then(response => {
+    if (!response.ok) throw Error("Esports snapshot unavailable");
+    return response.json();
+  }).then(({ games, source, syncedAt }) => {
+    pro = window.DRAFT_ESPORTS(games);
+    const date = iso => iso.slice(0, 10).split("-").reverse().join("/");
+    $("esports-source").innerHTML = pro.total + ' ván đấu giải từ ' + date(games.at(-1).date) +
+      ' đến ' + date(games[0].date) + '. Đồng bộ ' + escapeHtml(new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short",
+      }).format(new Date(syncedAt))) + '. Thống kê cặp ảnh hưởng tối đa 0,5 điểm trong bàn Đấu giải, với ít nhất 10 ván và 3 đội sử dụng tướng. ' +
+      '<a href="' + escapeHtml(source) + '" target="_blank" rel="noopener">Dữ liệu Liquipedia qua ATG</a>';
+    if (route().view === "draft") renderDraft();
+  }).catch(() => { $("esports-source").textContent = "Dữ liệu từng ván đấu giải hiện chưa tải được."; });
   setInterval(tick, 200);
 })();
 

@@ -6,7 +6,7 @@
   <meta name="description" content="Bàn cấm chọn và ghi kết quả thi đấu Liên Quân Mobile cho trọng tài, ban tổ chức và huấn luyện viên.">
   <meta name="theme-color" content="#101213">
   <title>Draft Desk | Liên Quân Mobile</title>
-  <link rel="stylesheet" href="./style.css?v=opponent-layout">
+  <link rel="stylesheet" href="./style.css?v=esports-evidence">
   <script src="./heroes.js" defer></script>
   <script src="./rules.js?v=shared-pick-order" defer></script>
   <script src="./counters.js?v=qzadd-five-lanes" defer></script>
@@ -15,7 +15,8 @@
   <script src="./qzadd-tiers.js?v=weighted-tier" defer></script>
   <script src="./lane-pools.js?v=2" defer></script>
   <script src="./vietnam-meta.js?v=weighted-tier" defer></script>
-  <script src="./app.js?v=opponent-layout" defer></script>
+  <script src="./esports-evidence.js" defer></script>
+  <script src="./app.js?v=esports-evidence" defer></script>
   <script src="./airplay.js?v=keep-confirmed" defer></script>
   <script src="./vendor/peerjs-1.5.5.min.js" defer></script>
   <script src="./vendor/qrcodejs-1.0.0.min.js" defer></script>
@@ -180,11 +181,22 @@
               <button type="button" id="opponent-back" class="quiet opponent-jump" hidden>Về kho tướng</button>
             </div>
             <div id="counter-lineup" class="counter-lineup"></div>
+            <details id="draft-favorites" class="counter-more">
+              <summary>Tướng tủ theo đường</summary>
+              <div class="counter-controls">
+                <label>Hiển thị <select id="favorite-mode"><option value="all">Tất cả</option><option value="prefer">Ưu tiên tướng tủ</option><option value="only">Chỉ tướng tủ</option></select></label>
+                <label>Đường <select id="favorite-lane"></select></label>
+                <label>Tướng <select id="favorite-hero"></select></label>
+                <button type="button" id="favorite-toggle" class="quiet">Thêm tướng tủ</button>
+              </div>
+              <p id="favorite-list" class="counter-note" aria-live="polite"></p>
+            </details>
             <div id="counter-results" aria-live="polite"></div>
             <details class="counter-more"><summary>Tra kèo và nguồn dữ liệu</summary>
             <p class="counter-note">Phối hợp đội hình dựa trên ảnh của @laihungtv. Tướng giúp ghép bài được cộng 1 điểm, tướng hoàn thiện bài được cộng 2 điểm. Nếu đối thủ đã chốt tướng gây khó cho bài, điểm phối hợp giảm 1. Mỗi tướng chỉ nhận điểm từ một bài phù hợp nhất.</p>
             <p class="counter-note">Mỗi đối thủ được tính một lần. Kèo thuận cộng 2 điểm. Kèo bất lợi trừ từ 1,5 điểm (B−) đến 4,5 điểm (SSS), mặc định trừ 3 điểm. Tier của tướng gợi ý điều chỉnh tối đa 1,5 điểm. Kèo trái chiều không cộng hoặc trừ điểm kèo.</p>
             <p class="counter-note">Tier chung tính theo đường, với trọng số AOV Update VN : Qzadd là 3:1 trong rank và 2:1 trong đấu giải. Nếu chỉ có điểm từ một nguồn, công cụ dùng điểm đó. <a href="/tier-list">Xem bảng Qzadd</a></p>
+            <p class="counter-note" id="esports-source">Đang tải dữ liệu từng ván đấu giải…</p>
             <label class="counter-single-target">Tướng đối thủ <select id="counter-target"></select></label>
             <p class="counter-note">Tra chéo đọc kèo theo chiều ngược từ bảng Qzadd. Gợi ý theo cơ chế dựa trên kỹ năng và tình huống trong trận.</p>
             <p class="counter-note">Gợi ý theo cơ chế là nhận định chiến thuật, không phải tỷ lệ thắng.</p>
@@ -257,6 +269,13 @@
     </section>
   </main>
 
+  <dialog id="esports-dialog" aria-labelledby="esports-dialog-title">
+    <form method="dialog" class="counter-controls">
+      <h2 id="esports-dialog-title">Các ván đấu giải</h2>
+      <button class="quiet" autofocus>Đóng</button>
+    </form>
+    <div id="esports-game-list"></div>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form" autocomplete="off">
       <div class="dialog-head"><h2 id="settings-title">Thiết lập series</h2><button type="button" class="quiet" data-close="settings-dialog">Đóng</button></div>
