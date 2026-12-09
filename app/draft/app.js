@@ -503,6 +503,93 @@
     renderDraft();
   });
 
+  let toolKey = "", speedData, pieces = [], arrows = [], arrowStart, drawing = false;
+  const board = $("tactic-map");
+  function paintMap() {
+    const c = board.getContext("2d");
+    c.fillStyle = "#19342d"; c.fillRect(0,0,640,400);
+    const line = (points,color,width) => {
+      c.beginPath(); points.forEach(([x,y],i) => i ? c.lineTo(x,y) : c.moveTo(x,y));
+      c.strokeStyle=color; c.lineWidth=width; c.stroke();
+    };
+    line([[0,0],[640,400]],"#31586d",25);
+    for (const bend of [[45,40],[320,200],[595,360]]) line([[45,360],bend,[595,40]],"#544f40",13);
+    for(const [a,b] of arrows) {
+      line([a,b],"#ffe68a",3);
+      const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      for(const d of [-0.5,0.5]) line([b,[b[0]-12*Math.cos(angle+d),b[1]-12*Math.sin(angle+d)]],"#ffe68a",3);
+    }
+    c.font="bold 14px sans-serif"; c.textAlign="center";
+    for(const p of pieces) {
+      c.fillStyle=p.team ? "#973b4a":"#22629a"; c.fillRect(p.x-46,p.y-12,92,24);
+      c.fillStyle="white"; c.fillText(nameFor(p.id),p.x,p.y+5,88);
+    }
+  }
+  function resetMap() {
+    arrows=[]; drawing=false; arrowStart=null;
+    pieces.forEach((p,i)=>{p.x=p.team?520:120;p.y=40+66*pieces.slice(0,i).filter(x=>x.team===p.team).length;});
+    $("map-help").textContent="Chọn tướng rồi bấm điểm đến trên sơ đồ."; paintMap();
+  }
+  $("map-reset").onclick=resetMap;
+  $("map-arrow").onclick=()=>{drawing=true;arrowStart=null;$("map-help").textContent="Bấm điểm đầu rồi điểm cuối của mũi tên.";};
+  board.onclick=e=>{
+    const r=board.getBoundingClientRect(), point=[(e.clientX-r.left)*640/r.width,(e.clientY-r.top)*400/r.height];
+    if(drawing) {
+      if(!arrowStart){arrowStart=point;return;}
+      arrows.push([arrowStart,point]);drawing=false;arrowStart=null;
+      $("map-help").textContent="Đã vẽ hướng di chuyển.";
+    } else {
+      const piece=pieces[Number($("map-piece").value)];if(!piece)return;
+      piece.x=Math.max(46,Math.min(594,point[0]));piece.y=Math.max(12,Math.min(388,point[1]));
+    }
+    paintMap();
+  };
+  function showSpeed() {
+    const model=speedData?.models.find(m=>m.id===$("speed-form").selectedOptions[0]?.dataset.model);
+    const now=$("speed-now").valueAsNumber, after=now+$("speed-change").valueAsNumber;
+    if(!model || ![now,after].every(v=>v>=0 && v<=200)){
+      $("speed-result").textContent="Chọn dạng đánh có dữ liệu và nhập tổng tốc đánh từ 0 đến 200%.";return;
+    }
+    const rows=Object.values(model.rows).sort((a,b)=>a[0]-b[0]);
+    const rate=v=>rows.filter(row=>row[0]<=v).at(-1)?.[1];
+    const next=rows.find(row=>row[0]>after);
+    $("speed-result").textContent=rate(now)+" → "+rate(after)+" đòn/giây. "+(next?"Mốc kế tiếp "+next[0]+"%.":"Đã đạt mốc cuối bảng.");
+  }
+  function speedOptions(){
+    if(!speedData)return;
+    const names=pieces.map(p=>nameFor(p.id).toLocaleLowerCase());
+    const options=speedData.groups.flatMap(g=>g.heroes.map(name=>({name,model:g.id})));
+    options.sort((a,b)=>Number(names.some(n=>b.name.toLowerCase().startsWith(n)))-Number(names.some(n=>a.name.toLowerCase().startsWith(n))));
+    $("speed-form").replaceChildren(...options.map(({name,model})=>{const o=new Option(name,name);o.dataset.model=model;return o;}));showSpeed();
+  }
+  $("speed-tool").ontoggle=async()=>{
+    if(!$("speed-tool").open || speedData)return;
+    try {const r=await fetch("./breakpoints.json");if(!r.ok)throw Error();speedData=await r.json();speedOptions();}
+    catch{$("speed-result").textContent="Chưa tải được bảng tốc đánh. Đóng rồi mở lại để thử.";}
+  };
+  for(const id of ["speed-form","speed-now","speed-change"]) $(id).oninput=showSpeed;
+  function renderPickTools(boards,blind,game,teams) {
+    const key=JSON.stringify([state.games.length,game.blue,boards,teams,blind,opponentOnly]);
+    if(key===toolKey)return;toolKey=key;
+    pieces=teams.flatMap((ids,team)=>ids.map(id=>({id,team})));
+    $("after-pick").hidden=blind || !pieces.length;
+    if($("after-pick").hidden)return;
+    const profiles=boards.map(b=>Object.entries(b).flatMap(([lane,id])=>vietnamProfiles[lane]?.[id]??[]));
+    const labels=["Bên xanh","Bên đỏ"];
+    if(opponentOnly)labels[1]="Đối thủ";
+    $("pick-gear").innerHTML=teams.map((ids,i)=>ids.map(id=>{
+      const lane=Object.keys(boards[i]).find(l=>boards[i][l]===id);
+      const items=vietnamEquipment[lane]?.[id]??[];
+      const healers=Object.entries(boards[1-i]).filter(([l,h])=>vietnamProfiles[l]?.[h]?.includes("Hồi máu")).map(([,h])=>nameFor(h));
+      const anti=items.find(x=>/truy hồn/i.test(x));
+      const tip=anti && healers.length ? "Ưu tiên "+anti+" khi cần giảm hồi máu của "+healers.join(", ")+". " : "";
+      return "<p><b>"+escapeHtml(nameFor(id))+"</b> · "+labels[i]+" · "+escapeHtml(lane??"Chưa xác định đường")+"<br>"+escapeHtml(tip+(items.length?items.join(" / ")+" · AOV Update VN":"Chưa có món được ghi nhận cho vị trí này."))+"</p>";
+    }).join("")).join("");
+    const styles=["Khống chế","Sốc sát thương","Cấu rỉa","DPS / tích cộng dồn","Hỗ trợ / chống chịu"];
+    $("team-styles").innerHTML=profiles.map((tags,i)=>teams[i].length?"<p><b>"+labels[i]+"</b><br>Có trong dữ liệu: "+(styles.filter(t=>tags.includes(t)).join(", ")||"chưa ghi nhận")+"<br>Chưa thấy trong các tướng đã chốt: "+(styles.filter(t=>!tags.includes(t)).join(", ")||"đã đủ nhóm")+"</p>":"").join("");
+    $("tactic-tool").hidden=isRank || opponentOnly;
+    $("map-piece").replaceChildren(...pieces.map((p,i)=>new Option(labels[p.team]+" · "+nameFor(p.id),i)));resetMap();speedOptions();
+  }
   function renderCounters(game, turn, hidden) {
     const expanded = $("counter-results").querySelector("details")?.open;
     const selectedTarget = opponentOnly ? "" : $("counter-target").value;
@@ -546,6 +633,10 @@
     const side = scanned ? $("draft-perspective").value : turn?.side ?? $("draft-perspective").value;
     const picks = opponentOnly ? [] : scanned ? observedPicks("blue") : game.turns
       .filter(row => row.kind === "pick" && row.side === side).flatMap(row => row.ids);
+    const picksFor = color => opponentOnly ? (color === "red" ? opponentSelection : []) : scanned ? observedPicks(color) :
+      game.turns.filter(row => row.kind === "pick" && row.side === color).flatMap(row => row.ids);
+    const boards = ["blue", "red"].map(color => assignLineup(picksFor(color), game.lanePins?.[color]));
+    renderPickTools(boards, hidden && !!turn, game, ["blue", "red"].map(picksFor));
     const pins = game.lanePins?.[side];
     const assigned = assignLineup(picks, pins);
     const missing = positions.filter(position => !assigned[position]);
