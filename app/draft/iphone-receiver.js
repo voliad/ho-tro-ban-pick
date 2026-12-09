@@ -246,7 +246,7 @@
                 if (inbound && previousVideo && previousVideo.id === inbound.id) {
                   if (stalled && frameProgress() === progress &&
                       inbound.bytesReceived - previousVideo.bytesReceived > 10000 &&
-                      inbound.framesDecoded === previousVideo.framesDecoded) {
+                      Number.isFinite(inbound.framesDecoded) && inbound.framesDecoded === previousVideo.framesDecoded) {
                     reason = "Máy tính vẫn nhận dữ liệu video nhưng chưa giải mã được khung hình mới.";
                   }
                   const received = inbound.packetsReceived - previousVideo.packetsReceived;
@@ -259,7 +259,10 @@
                       loss <= .02 && jitter <= .04 ? "healthy" : "fair";
                     if (current.channel?.open) current.channel.send({ type: "video-health", grade });
                     const resolution = video.videoWidth ? video.videoWidth + " × " + video.videoHeight + " · " : "";
-                    health.textContent = resolution + "Mất gói " + (loss * 100).toFixed(1) +
+                    const seconds = (inbound.timestamp - previousVideo.timestamp) / 1000;
+                    const fps = (inbound.framesDecoded - previousVideo.framesDecoded) / seconds;
+                    const frameRate = seconds > 0 && Number.isFinite(fps) && fps >= 0 ? fps.toFixed(1) + " FPS · " : "";
+                    health.textContent = resolution + frameRate + "Mất gói " + (loss * 100).toFixed(1) +
                       "% · Dao động " + Math.round(jitter * 1000) + " ms";
                   }
                 }

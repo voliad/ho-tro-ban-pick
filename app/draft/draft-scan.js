@@ -407,9 +407,13 @@
 
   function scan() {
     if (!crop || (imageUrl ? !image.naturalWidth : video.readyState < 2)) return;
-    if (imageUrl ? scannedPortraitCount === portraitCount : lastVideoTime === video.currentTime) return;
+    // The playback clock can advance while the decoder is holding the same picture.
+    const quality = !imageUrl && video.getVideoPlaybackQuality?.();
+    const displayed = quality && quality.totalVideoFrames - quality.droppedVideoFrames;
+    const frameId = displayed > 0 ? "frame:" + displayed : video.currentTime;
+    if (imageUrl ? scannedPortraitCount === portraitCount : lastVideoTime === frameId) return;
     scannedPortraitCount = portraitCount;
-    lastVideoTime = video.currentTime;
+    lastVideoTime = frameId;
     const started = performance.now();
     const width = Math.round(crop.width), height = Math.round(crop.height);
     if (frame.width !== width || frame.height !== height) {
@@ -493,7 +497,7 @@
     const eligible = rows.filter(row => row.kind === "ban" || row.pending || pickPhase).map(row =>
       row.kind === "pick" ? { ...row, confirmed: pickPhase && !row.pending } : row);
     const visible = uniqueHeroes(imageUrl ? eligible : consensus.unlocked(eligible));
-    const observed = imageUrl ? visible : consensus.observe(visible, video.currentTime, performance.now());
+    const observed = imageUrl ? visible : consensus.observe(visible, frameId, performance.now());
     const stable = imageUrl ? consensus.inOrder(observed) : consensus.keep(observed);
     const nextPick = Object.fromEntries(colors.map(side => [side, consensus.nextPick(stable, side)]));
     const gaps = colors.filter(side => observed.some(row =>
