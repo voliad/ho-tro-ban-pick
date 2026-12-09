@@ -145,6 +145,8 @@ window.DRAFT_COUNTERS = {
 window.DRAFT_COUNTERS.featured = {
   source: "https://www.facebook.com/share/p/1BtUtrFXRk/",
   published: "2026-12-06",
+  // User confirmed these previously uncertain portraits in chat on 2026-12-09.
+  portraitConfirmations: { "1": ["tachi"], "2": ["goverra", "stuart", "heino"] },
   rows: [
     { page: 1, lane: "Đi rừng", target: "keera", good: [["aoi"], ["billow"], ["elandorr"]], bad: [["astrid"], ["sinestrea"], ["volkath"]] },
     { page: 1, lane: "Đi rừng", target: "trieu-van", good: [["florentino", "allain"], ["biron"], ["keera", "marja"]], bad: [["capheny"], ["skud"], ["qi"]] },
