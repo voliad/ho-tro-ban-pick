@@ -17,7 +17,7 @@
   <script src="./vietnam-meta.js?v=weighted-tier" defer></script>
   <script src="./esports-evidence.js?v=archive" defer></script>
   <script src="./pick-pairs.js" defer></script>
-  <script src="./app.js?v=draft-planning" defer></script>
+  <script src="./app.js?v=postpick1" defer></script>
   <script src="./airplay.js?v=keep-confirmed" defer></script>
   <script src="./vendor/peerjs-1.5.5.min.js" defer></script>
   <script src="./vendor/qrcodejs-1.0.0.min.js" defer></script>
@@ -209,6 +209,23 @@
             </div>
             <p class="counter-note" id="esports-filter-note" aria-live="polite"></p>
             </details>
+            <section id="after-pick" hidden>
+              <strong>Trang bị sau khi chốt</strong><div id="pick-gear"></div>
+              <details><summary>So sánh đội hình</summary><div id="team-styles"></div></details>
+              <details id="speed-tool"><summary>Mốc tốc đánh</summary>
+                <label>Tướng / dạng đánh <select id="speed-form"></select></label>
+                <label>Tốc đánh hiện tại (%) <input id="speed-now" type="number" min="0" max="200" value="0"></label>
+                <label>Thay đổi từ trang bị (%) <input id="speed-change" type="number" value="0"></label>
+                <output id="speed-result"></output><p><a href="https://atg-tools.vercel.app/mechanic.html" target="_blank" rel="noopener">ATG · phiên bản 1.64.1</a> · Phân nhóm tạm thời. Mốc trên 145% là dự đoán.</p>
+              </details>
+              <details id="tactic-tool"><summary>Bản đồ chiến thuật</summary>
+                <label>Di chuyển tướng <select id="map-piece"></select></label>
+                <button type="button" id="map-arrow">Vẽ hướng di chuyển</button>
+                <button type="button" id="map-reset">Xếp lại</button>
+                <p id="map-help">Chọn tướng rồi bấm điểm đến trên sơ đồ.</p>
+                <canvas id="tactic-map" width="640" height="400" style="width:100%;max-width:640px;touch-action:manipulation" aria-label="Sơ đồ ba đường"></canvas>
+              </details>
+            </section>
             <div id="counter-results" aria-live="polite"></div>
             <details class="counter-more"><summary>Tra kèo và nguồn dữ liệu</summary>
             <p class="counter-note">Phối hợp đội hình dựa trên ảnh của @laihungtv. Tướng giúp ghép bài được cộng 1 điểm, tướng hoàn thiện bài được cộng 2 điểm. Nếu đối thủ đã chốt tướng gây khó cho bài, điểm phối hợp giảm 1. Mỗi tướng chỉ nhận điểm từ một bài phù hợp nhất.</p>
