@@ -1,6 +1,7 @@
 window.DRAFT_COUNTERS = {
   contributed: { "Đi rừng": { astrid: ["rourke"] } },
   sources: {
+    "Tổng hợp Qzadd · 06/12/2026": "1217619107438461",
     "Tà Thần": "1079347884598918",
     "Đi rừng": "1087508920449481",
     "Đường giữa": "1120083460525360",
@@ -138,3 +139,29 @@ window.DRAFT_COUNTERS = {
     }
   }
 };
+
+// Featured pages supplement the lane charts; retain both directions when the album disagrees.
+// good groups: 1/2/3 stars; bad groups: 3/2/1 skulls. Center portrait is the opponent.
+window.DRAFT_COUNTERS.featured = {
+  source: "https://www.facebook.com/share/p/1BtUtrFXRk/",
+  published: "2026-12-06",
+  rows: [
+    { page: 1, lane: "Đi rừng", target: "keera", good: [["aoi"], ["billow"], ["elandorr"]], bad: [["astrid"], ["sinestrea"], ["volkath"]] },
+    { page: 1, lane: "Đi rừng", target: "trieu-van", good: [["florentino", "allain"], ["biron"], ["keera", "marja"]], bad: [["capheny"], ["skud"], ["qi"]] },
+    { page: 1, lane: "Đi rừng", target: "sinestrea", good: [["billow"], ["11596"], ["tachi"]], bad: [["flowborn"], ["capheny"], ["wisp"]] },
+    { page: 1, lane: "Đi rừng", target: "astrid", good: [["aoi"], ["keera", "billow"], ["11596"]], bad: [["elandorr"], ["tamyn"], ["tachi"]] },
+    { page: 1, lane: "Đi rừng", target: "amily", good: [["sinestrea"], ["keera"], ["tachi"]], bad: [["11596"], ["billow"], ["trieu-van"]] },
+    { page: 1, lane: "Tà Thần", target: "11596", good: [["taara"], ["marja"], ["amily"]], bad: [["astrid"], ["billow"], ["sinestrea"]] },
+    { page: 2, lane: "Tà Thần", target: "kilgroth", good: [["heino"], ["sinestrea"], ["omen", "marja"]], bad: [["goverra"], ["skud"], ["richter"]] },
+    { page: 2, lane: "Đi rừng", target: "darcy", good: [["florentino", "liliana"], ["annette"], ["chaugnar"]], bad: [["elandorr"], ["goverra"], ["tamyn"]] },
+    { page: 2, lane: "Đường giữa", target: "evita", good: [["lorion"], ["mganga"], ["yue"]], bad: [["ilumia"], ["goverra"], ["ignis"]] },
+    { page: 2, lane: "Đường giữa", target: "preyta", good: [["raz"], ["yue"], ["liliana"]], bad: [["goverra"], ["ilumia"], ["krixi"]] },
+    { page: 2, lane: "Đường giữa", target: "dirak", good: [["yue"], ["liliana"], ["lorion"]], bad: [["kahlii"], ["ilumia"], ["iggy"]] },
+    { page: 2, lane: "Đường giữa", target: "erin", good: [["raz"], ["yue"], ["goverra"]], bad: [["stuart"], ["ilumia"], ["preyta"]] }
+  ]
+};
+for (const { lane, target, good, bad } of window.DRAFT_COUNTERS.featured.rows) {
+  const previous = window.DRAFT_COUNTERS.lanes[lane][target] ?? [[], []];
+  window.DRAFT_COUNTERS.lanes[lane][target] = [good, bad].map((groups, index) =>
+    [...new Set([...previous[index], ...groups.flat()])]);
+}
