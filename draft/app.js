@@ -568,6 +568,20 @@
     catch{$("speed-result").textContent="Chưa tải được bảng tốc đánh. Đóng rồi mở lại để thử.";}
   };
   for(const id of ["speed-form","speed-now","speed-change"]) $(id).oninput=showSpeed;
+  function referenceBuild(id, lane) {
+    const support = "Trang bị trợ thủ → Giày Kiên Cường → Khiên Thất Truyền → Huân Chương Troy → Giáp Thống Khổ → Giáp Hộ Mệnh";
+    const guides = {
+      florentino: ["Tà Thần", "Giày Kiên Cường → Thương Longinus → Áo Choàng Băng Giá → Huân Chương Troy → Nanh Fenrir → Giáp Hộ Mệnh",
+        "Gặp đội hình hồi phục mạnh, cân nhắc Đao Truy Hồn ở một ô sát thương. Bài viết không chỉ định ô cụ thể."],
+      maloch: ["Trợ thủ", support, "Nếu pháp sư địch đang dẫn trước và xạ thủ chưa gây nhiều áp lực, mua Huân Chương Troy trước món giáp vật lý kế tiếp."],
+      thane: ["Trợ thủ", support, "Khung đồ khi địch có cả sát thương vật lý và phép. Ưu tiên phòng thủ theo nguồn sát thương đang đe dọa chủ lực."]
+    };
+    const guide = guides[id];
+    if (!guide || lane !== guide[0]) return "";
+    return '<details><summary>Lộ trình tham khảo · ' + escapeHtml(nameFor(id)) + '</summary><p>' +
+      guide[1] + '</p><p>' + guide[2] + '</p><a target="_blank" rel="noopener" href="https://vnesports.net/' +
+      id + '">Nguồn bộ đồ · VnEsports</a></details>';
+  }
   function renderPickTools(boards,blind,game,teams) {
     const key=JSON.stringify([state.games.length,game.blue,boards,teams,blind,opponentOnly]);
     if(key===toolKey)return;toolKey=key;
@@ -583,7 +597,7 @@
       const healers=Object.entries(boards[1-i]).filter(([l,h])=>vietnamProfiles[l]?.[h]?.includes("Hồi máu")).map(([,h])=>nameFor(h));
       const anti=items.find(x=>/truy hồn/i.test(x));
       const tip=anti && healers.length ? "Ưu tiên "+anti+" khi cần giảm hồi máu của "+healers.join(", ")+". " : "";
-      return "<p><b>"+escapeHtml(nameFor(id))+"</b> · "+labels[i]+" · "+escapeHtml(lane??"Chưa xác định đường")+"<br>"+escapeHtml(tip+(items.length?items.join(" / ")+" · AOV Update VN":"Chưa có món được ghi nhận cho vị trí này."))+"</p>";
+      return "<p><b>"+escapeHtml(nameFor(id))+"</b> · "+labels[i]+" · "+escapeHtml(lane??"Chưa xác định đường")+"<br>"+escapeHtml(tip+(items.length?items.join(" / ")+" · AOV Update VN":"Chưa có món được ghi nhận cho vị trí này."))+"</p>" + referenceBuild(id, lane);
     }).join("")).join("");
     const styles=["Khống chế","Sốc sát thương","Cấu rỉa","DPS / tích cộng dồn","Hỗ trợ / chống chịu"];
     $("team-styles").innerHTML=profiles.map((tags,i)=>teams[i].length?"<p><b>"+labels[i]+"</b><br>Có trong dữ liệu: "+(styles.filter(t=>tags.includes(t)).join(", ")||"chưa ghi nhận")+"<br>Chưa thấy trong các tướng đã chốt: "+(styles.filter(t=>!tags.includes(t)).join(", ")||"đã đủ nhóm")+"</p>":"").join("");
