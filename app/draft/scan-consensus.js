@@ -41,7 +41,9 @@
         return inOrder([...locked.values(), ...rows.filter(row => !row.confirmed && available(row))]);
       },
       observe(rows, token, now) {
-        history = history.filter(entry => now - entry.time < 1800);
+        // Allow three independent votes at low FPS, but discard evidence across a stall.
+        if (history.length && now - history.at(-1).time >= 1800) history = [];
+        history = history.filter(entry => now - entry.time < 3600);
         if (!history.some(entry => entry.token === token)) {
           history.push({ rows, token, time: now });
           history = history.slice(-5);

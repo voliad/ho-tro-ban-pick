@@ -357,7 +357,7 @@
     let hits = 0;
     for (let i = 0; i < patch.length; i += 3) {
       const column = (i / 3) % 8;
-      if (side === "red" && column < 4) continue;
+      if (side === "red" && (column < 1 || column > 5)) continue;
       const r = patch[i], g = patch[i + 1], b = patch[i + 2];
       if (side === "blue" ? b > 145 && b - r > 78 && g - r > 28 : r > 155 && r - g > 70 && r - b > 38) hits++;
     }
@@ -409,8 +409,9 @@
     if (!crop || (imageUrl ? !image.naturalWidth : video.readyState < 2)) return;
     // The playback clock can advance while the decoder is holding the same picture.
     const quality = !imageUrl && video.getVideoPlaybackQuality?.();
-    const displayed = quality && quality.totalVideoFrames - quality.droppedVideoFrames;
-    const frameId = displayed > 0 ? "frame:" + displayed : video.currentTime;
+    // Chrome may skip painting an offscreen preview while drawImage still receives frames.
+    const receivedFrameCount = quality && quality.totalVideoFrames;
+    const frameId = receivedFrameCount > 0 ? "frame:" + receivedFrameCount : video.currentTime;
     if (imageUrl ? scannedPortraitCount === portraitCount : lastVideoTime === frameId) return;
     scannedPortraitCount = portraitCount;
     lastVideoTime = frameId;
@@ -443,6 +444,7 @@
           lockedBans.push({ side, index });
           lockOffsets.push(offset);
         }
+        if (!imageUrl && consensus.isLocked({ side, kind: "ban", index })) continue;
         const ban = readBan(banX, offset);
         slotObservations.push({ side, kind: "ban", index, id: ban.id,
           x: banX + (offset?.dx ?? 0), y: 137 + (offset?.dy ?? 0), width: 34,
@@ -456,6 +458,7 @@
         [Math.floor(lockOffsets.length / 2)] ?? 0;
       for (let index = 0; index < 5; index++) {
         const y = 320 + index * 144.5;
+        if (!imageUrl && consensus.isLocked({ side, kind: "pick", index })) continue;
         const glow = shining(side, y);
         const pickX = left ? (glow ? 530 : 500) : (glow ? 2338 : 2368);
         const portrait = sample(pickX, y, 65);
@@ -492,7 +495,8 @@
     }
     const knownPicks = new Set(rows.filter(row => row.kind === "pick" && row.known && !row.pending).map(row => row.id));
     const namedPick = rows.some(row => row.kind === "pick" && row.nameRead && !row.pending);
-    const pickPhase = locks === 10 || knownPicks.size >= 2 || namedPick ||
+    const previousPick = !imageUrl && latestLocalRows.some(row => row.kind === "pick" && row.confirmed);
+    const pickPhase = previousPick || locks === 10 || knownPicks.size >= 2 || namedPick ||
       (knownPicks.size > 0 && locksBySide.blue >= 3 && locksBySide.red >= 3);
     const eligible = rows.filter(row => row.kind === "ban" || row.pending || pickPhase).map(row =>
       row.kind === "pick" ? { ...row, confirmed: pickPhase && !row.pending } : row);
