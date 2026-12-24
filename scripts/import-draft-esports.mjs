@@ -1,11 +1,10 @@
+import { mergeSnapshot } from "./merge-esports.mjs";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
 const input = process.argv[2];
 const source = process.argv[3];
-if (!input || !/^https:\/\/github\.com\/tienanhkz\/ATG-Repository\/blob\/[0-9a-f]{7,40}\/data\/esports\.json$/.test(source ?? "")) {
-  throw Error("Usage: node scripts/import-draft-esports.mjs esports.json <pinned ATG data URL>");
-}
+if (!input || source !== "https://atg-tools.vercel.app/data/esports.json") throw Error("Invalid ATG source");
 const data = JSON.parse(await readFile(input, "utf8"));
 const window = {};
 runInNewContext(await readFile("app/draft/heroes.js", "utf8"), { window });
@@ -20,7 +19,7 @@ const leagueRegion = { aog: "VN", rpl: "TH", gcs: "TW", apl: "INT", aic: "INT" }
 const rejected = [];
 const ordered = [...data.games].sort((a, b) => matches.get(b.mid).date.localeCompare(matches.get(a.mid).date) ||
   b.mid - a.mid || b.g - a.g);
-const archive = ordered.flatMap((game, index) => {
+const incoming = ordered.flatMap((game, index) => {
   const match = matches.get(game.mid);
   const league = leagues.get(match.tid);
   const blue = teams.get(game.bt);
@@ -40,27 +39,11 @@ const archive = ordered.flatMap((game, index) => {
   }
   return [{ league, region, date: match.date, blue, red, game: game.g, blueWon: game.wt === game.bt, picks, bans }];
 });
-const games = archive.slice(0, 200);
-const gameKey = ({ league, date, blue, red, game }) =>
-  JSON.stringify([league, date, ...[blue, red].sort(), game]);
-if (games.length !== 200 || new Set(archive.map(gameKey)).size !== archive.length ||
-    !Number.isFinite(Date.parse(data.syncedAt))) throw Error("Incomplete or duplicate snapshot");
 const file = "app/draft/esports-games.json";
 const previous = await readFile(file, "utf8").then(JSON.parse, error => {
   if (error.code !== "ENOENT") throw error;
 });
-if (previous) {
-  const keys = new Set(archive.map(gameKey));
-  const counts = new Map();
-  for (const game of archive) counts.set(game.league, (counts.get(game.league) ?? 0) + 1);
-  const previousCounts = new Map();
-  for (const game of previous.archive ?? previous.games) previousCounts.set(game.league, (previousCounts.get(game.league) ?? 0) + 1);
-  if (games[0].date < previous.games[0].date || games.at(-1).date < previous.games.at(-1).date ||
-      Date.parse(data.syncedAt) < Date.parse(previous.syncedAt) || previous.games.some(game => !keys.has(gameKey(game))) ||
-      [...previousCounts].some(([league, count]) => (counts.get(league) ?? 0) < count)) {
-    throw Error("Snapshot would regress or lose games from a tournament");
-  }
-}
-console.log(archive.length + " archived, " + games.length + " recent, " + rejected.length + " older invalid records excluded");
-await writeFile(file + ".tmp", JSON.stringify({ source, syncedAt: data.syncedAt, games, archive, rejected: rejected.length }));
+const snapshot = mergeSnapshot(previous, { source, syncedAt: data.syncedAt, archive: incoming, rejected: rejected.length });
+console.log(snapshot.archive.length + " archived, " + snapshot.games.length + " recent, " + rejected.length + " older invalid records excluded");
+await writeFile(file + ".tmp", JSON.stringify(snapshot));
 await rename(file + ".tmp", file);

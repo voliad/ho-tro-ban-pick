@@ -7,14 +7,16 @@ assert.equal(games.length, 200);
 assert.deepEqual(games, archive.slice(0, 200));
 assert.ok(archive.some(game => game.league === "AOG Spring 2026" && game.region === "VN"));
 const latest = build(games);
-assert.equal(latest.bans.get("tamyn"), 174);
-assert.equal(latest.record("tamyn").rows.length, 23);
-assert.equal(latest.record("marja").wins, 24);
-const pair = latest.record("dolia", "with", "iggy");
-assert.deepEqual([pair.wins, pair.rows.length], [2, 2]);
+// Use fixed rows for scoring tests so daily roster changes cannot break CI.
+assert.equal(latest.total, 200);
+assert.equal(latest.bans.get("tamyn") ?? 0, games.filter(g => g.bans.includes("tamyn")).length);
+assert.equal(latest.record("marja").wins, games.filter(g => g.picks[g.blueWon ? 0 : 1].includes("marja")).length);
+const fixture = build([{ blue: "A", red: "B", blueWon: true, bans: [], picks: [["dolia", "iggy"], ["enzo", "yue"]] }]);
+const pair = fixture.record("dolia", "with", "iggy");
+assert.deepEqual([pair.wins, pair.rows.length], [1, 1]);
 assert.equal(latest.adjustment([pair]), 0);
-const encounters = latest.record("enzo", "against", "yue");
-assert.deepEqual([encounters.wins, encounters.rows.length], [2, 2]);
+assert.equal(fixture.record("enzo", "against", "yue").rows.length, 0);
+assert.equal(fixture.record("enzo", "against", "iggy").rows.length, 1);
 assert.equal(latest.adjustment([{ ...pair, wins: 20, rows: Array(20).fill(pair.rows[0]) }]), 0);
 const spread = Array.from({ length: 20 }, (_, i) => ({
   ...pair.rows[0], side: 0, game: { blue: "Team " + (i % 3) },
