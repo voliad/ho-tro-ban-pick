@@ -340,8 +340,8 @@
     if (leagues.includes(previous)) league.value = previous;
     viewedGames = region || league.value || from || to ? regional.filter(game =>
       (!league.value || game.league === league.value) && (!from || game.date >= from) && (!to || game.date <= to)) :
-      esportsSnapshot.games;
-    esportsView = window.DRAFT_ESPORTS(viewedGames);
+      archive;
+    esportsView = viewedGames === archive ? pro : window.DRAFT_ESPORTS(viewedGames);
     $("esports-filter-note").textContent = from && to && from > to ? "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc." :
       (viewedGames.length ? viewedGames.length + " ván trong phạm vi đang xem." : "Không có ván trong phạm vi đang xem.");
     if (route().view === "draft") renderDraft();
@@ -369,7 +369,7 @@
     }
     const choices = roster.filter(({ id }) => !reason(id) && (!planned ||
       rules.heroKey(state.settings, id) !== rules.heroKey(state.settings, planned))).map(({ id }) => ({
-      id, bans: pro?.bans.get(id) ?? 0, shownBans: esportsView?.bans.get(id) ?? 0, tier: tierFor(id)?.weight ?? 0,
+      id, bans: pro?.banScores.get(id) ?? 0, shownBans: esportsView?.bans.get(id) ?? 0, tier: tierFor(id)?.weight ?? 0,
       against: [...(threats.get(id) ?? [])].filter(ally => !conflicting.get(id)?.has(ally)),
     })).filter(entry => entry.against.length || (!isRank && entry.bans) || entry.tier > 0);
     choices.sort((a, b) => b.against.length - a.against.length ||
@@ -1535,15 +1535,16 @@
     if (esportsSnapshot && (Date.parse(esportsSnapshot.syncedAt) > Date.parse(syncedAt) ||
         Date.parse(esportsSnapshot.syncedAt) === Date.parse(syncedAt) &&
         (esportsSnapshot.archive?.length ?? 0) >= (snapshot.archive?.length ?? 0))) return;
-    const index = window.DRAFT_ESPORTS(games);
+    const history = snapshot.archive?.length >= games.length ? snapshot.archive : games;
+    const index = window.DRAFT_ESPORTS.ranking(history);
     esportsSnapshot = snapshot;
     pro = index;
     const date = iso => iso.slice(0, 10).split("-").reverse().join("/");
-    $("esports-source").innerHTML = pro.total + ' ván đấu giải từ ' + date(games.at(-1).date) +
-      ' đến ' + date(games[0].date) + '. Đồng bộ ' + escapeHtml(new Intl.DateTimeFormat("vi-VN", {
+    $("esports-source").innerHTML = pro.total + ' ván đấu giải từ ' + date(history.at(-1).date) +
+      ' đến ' + date(history[0].date) + '. Đồng bộ ' + escapeHtml(new Intl.DateTimeFormat("vi-VN", {
         timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short",
-      }).format(new Date(syncedAt))) + '. Thống kê cặp ảnh hưởng tối đa 0,5 điểm trong bàn Đấu giải, với ít nhất 10 ván và 3 đội sử dụng tướng. ' +
-      'Bộ lọc chỉ đổi số liệu hiển thị. ' + (snapshot.archive ? snapshot.archive.length + ' ván trong kho. ' : '') +
+      }).format(new Date(syncedAt))) + '. Gợi ý cấm và chọn trong Đấu giải dùng toàn bộ kho. Trọng số giảm một nửa mỗi 45 ngày tính từ ván mới nhất. Thống kê cặp ảnh hưởng tối đa 0,5 điểm trong bàn Đấu giải, với ít nhất 10 ván và 3 đội sử dụng tướng. ' +
+      'Bộ lọc chỉ đổi số liệu hiển thị. ' +
       '<a href="' + escapeHtml(source) + '" target="_blank" rel="noopener">Dữ liệu Liquipedia qua ATG</a>';
     $("esports-filters").hidden = false;
     updateEsportsView();
