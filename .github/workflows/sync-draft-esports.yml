@@ -25,7 +25,7 @@ jobs:
       - name: Validate and refresh the snapshot
         run: |
           data_url="https://atg-tools.vercel.app/data/esports.json"
-          curl -fsS --retry 3 --max-time 90 --max-filesize 20000000 "$data_url" -o "$RUNNER_TEMP/atg-esports.json"
+          curl -fsSL --proto-redir "=https" --max-redirs 3 --retry 3 --max-time 90 --max-filesize 20000000 "$data_url" -o "$RUNNER_TEMP/atg-esports.json"
           node scripts/import-draft-esports.mjs "$RUNNER_TEMP/atg-esports.json" "$data_url"
           node scripts/test-draft-esports.cjs
           node scripts/test-esports-merge.mjs
