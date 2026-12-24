@@ -1530,7 +1530,7 @@
     const snapshot = await response.json();
     const { games, source, syncedAt } = snapshot;
     if (games?.length !== 200 ||
-        !/^https:\/\/github\.com\/tienanhkz\/ATG-Repository\/blob\/[0-9a-f]{7,40}\/data\/esports\.json$/.test(source) ||
+        source !== "https://atg-tools.vercel.app/data/esports.json" && !/^https:\/\/github\.com\/tienanhkz\/ATG-Repository\/blob\/[0-9a-f]{7,40}\/data\/esports\.json$/.test(source) ||
         !Number.isFinite(Date.parse(syncedAt))) throw Error("Invalid esports snapshot");
     if (esportsSnapshot && (Date.parse(esportsSnapshot.syncedAt) > Date.parse(syncedAt) ||
         Date.parse(esportsSnapshot.syncedAt) === Date.parse(syncedAt) &&
